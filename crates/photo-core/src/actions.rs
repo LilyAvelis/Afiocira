@@ -19,6 +19,7 @@ pub enum ActionId {
     ResizeImage,
     ConvertImage,
     Search,
+    ToggleNavigator,
     Settings,
     Delete,
     Duplicate,
@@ -65,7 +66,8 @@ pub fn available(context: &Context) -> Vec<ActionInfo> {
             shortcut: shortcut.into(),
         })
     };
-    add(Search, "Поиск Everything", "Навигация", "Ctrl Shift K");
+    add(Search, "Путь или поиск Everything…", "Навигация", "Ctrl T");
+    add(ToggleNavigator, "Панель Yazi", "Навигация", "");
     add(Settings, "Настройки…", "Приложение", "Ctrl ,");
     if context.has_gallery {
         if !context.space || context.targets > 0 {

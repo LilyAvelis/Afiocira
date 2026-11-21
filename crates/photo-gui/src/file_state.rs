@@ -31,7 +31,6 @@ impl Workshop {
             .as_ref()
             .map(|g| g.photos().iter().map(|p| p.path.clone()).collect())
             .unwrap_or_default();
-        self.folder_input = friendly_path(gallery.folder());
         self.message = format!("{} items", gallery.photos().len());
         self.gallery = Some(gallery);
         self.selection_dirty = false;

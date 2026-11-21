@@ -27,6 +27,7 @@ pub(super) fn icon(action: ActionId) -> Lucide {
         ActionId::Rename => Lucide::Pencil,
         ActionId::Delete => Lucide::Trash2,
         ActionId::Search => Lucide::Search,
+        ActionId::ToggleNavigator => Lucide::FolderOpen,
         ActionId::Settings => Lucide::Settings,
         ActionId::ResizeImage => Lucide::Scaling,
         ActionId::ConvertImage => Lucide::Replace,
@@ -405,10 +406,14 @@ impl Workshop {
         let mut picked = None;
         let actions = self.available_actions();
         let folder = self.gallery.as_ref().map(|gallery| gallery.folder());
-        let folder_hint = folder.map_or_else(
+        let mut folder_hint = folder.map_or_else(
             || "Текущая папка неизвестна".to_owned(),
             |path| format!("Текущая папка: {}", path.display()),
         );
+        if !self.message.is_empty() {
+            folder_hint.push('\n');
+            folder_hint.push_str(&self.message);
+        }
         let sort_hint = folder
             .and_then(|path| self.yazi.as_ref().and_then(|pane| pane.applied_sort(path)))
             .and_then(|sort| {
@@ -434,6 +439,9 @@ impl Workshop {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     crate::ui_style::status_indicator(ui, Lucide::FolderOpen, &folder_hint);
                     crate::ui_style::status_indicator(ui, Lucide::ArrowDownWideNarrow, &sort_hint);
+                    if let Some(error) = &self.api_error {
+                        crate::ui_style::status_indicator(ui, Lucide::TriangleAlert, error);
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         toggle = crate::ui_style::actions_button(ui, self.palette.open).clicked();
                         for (id, label) in [

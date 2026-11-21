@@ -139,7 +139,6 @@ struct Workshop {
     mark_sync_after: Option<Instant>,
     mark_sync_attempts: u8,
     gallery: Option<Gallery>,
-    folder_input: String,
     message: String,
     generation: u64,
     thumbnail_tasks: Arc<DecodeQueue>,
@@ -249,7 +248,6 @@ impl Workshop {
             mark_sync_after: None,
             mark_sync_attempts: 0,
             gallery: None,
-            folder_input: initial.display().to_string(),
             message: String::new(),
             generation: 0,
             thumbnail_tasks,
@@ -331,64 +329,8 @@ impl eframe::App for Workshop {
         ctx.request_repaint_after(Duration::from_millis(100));
         ui.add_space(8.0);
         let mut path_input_focused = false;
-        ui.horizontal_wrapped(|ui| {
-            ui.label(egui::RichText::new("Afio").strong().size(19.0));
-            ui.separator();
-            if ui
-                .add(egui::Button::new("Yazi").selected(self.navigator_rendered()))
-                .clicked()
-            {
-                if self.show_yazi && !self.navigator_rendered() {
-                    if self.metadata_panel.close() {
-                        self.history_panel.open = false;
-                        self.history_panel.preview = None;
-                    }
-                } else {
-                    self.execute(Command::SetNavigatorVisible {
-                        visible: !self.show_yazi,
-                    });
-                }
-            }
-            let input = ui.add(
-                egui::TextEdit::singleline(&mut self.folder_input)
-                    .id(egui::Id::new("folder-path"))
-                    .desired_width((ui.available_width() - 220.0).clamp(100.0, 430.0)),
-            );
-            path_input_focused = input.has_focus();
-            let submit = ui
-                .add(egui::Button::image_and_text(
-                    Lucide::FolderOpen.size(16.0).image(),
-                    "Open",
-                ))
-                .clicked()
-                || (input.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)));
-            if submit
-                && self
-                    .execute(Command::Open {
-                        path: pasted_path(&self.folder_input),
-                    })
-                    .error
-                    .is_none()
-            {
-                release_keyboard_focus(ui);
-            }
-            if ui.button("Обновить · F5").clicked() {
-                self.execute(Command::Refresh);
-                release_keyboard_focus(ui);
-            }
-            if ui.button("Поиск · Ctrl Shift K").clicked() {
-                self.execute(Command::ShowSearch);
-            }
-            ui.label(&self.message);
-            if let Some(error) = &self.api_error {
-                ui.colored_label(Color32::YELLOW, error);
-            }
-        });
-        ui.add_space(8.0);
-        ui.separator();
         let yazi_running = self.yazi.as_mut().is_some_and(YaziPane::is_running);
         if yazi_running
-            && !path_input_focused
             && !self.search.snapshot.open
             && !self.palette.open
             && self.image_dialog.is_none()

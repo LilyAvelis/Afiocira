@@ -129,6 +129,7 @@ pub(super) fn reserved(chord: &egui::KeyboardShortcut, context: &str) -> bool {
         || (chord.modifiers.ctrl
             && !chord.modifiers.alt
             && matches!(chord.logical_key, Key::K | Key::Comma))
+        || (chord.modifiers == egui::Modifiers::CTRL && chord.logical_key == Key::T)
         || (context != "space"
             && matches!(
                 chord.logical_key,
@@ -309,7 +310,7 @@ fn plan_change(
         let parsed = parse(binding.unwrap_or(""))?;
         if parsed.iter().any(|c| reserved(c, context)) {
             return Err(
-                "Tab, Ctrl+K, Ctrl+Shift+K, Ctrl+Comma, Ctrl+Shift+Comma, and Gallery selection arrows are fixed".into(),
+                "Tab, Ctrl+T, Ctrl+K, Ctrl+Shift+K, Ctrl+Comma, Ctrl+Shift+Comma, and Gallery selection arrows are fixed".into(),
             );
         }
         next[context][&key] = if parsed.is_empty() {
@@ -1019,6 +1020,7 @@ mod tests {
         for text in [
             "Tab",
             "Ctrl K",
+            "Ctrl T",
             "Ctrl Shift K",
             "Ctrl Comma",
             "Ctrl Shift Comma",

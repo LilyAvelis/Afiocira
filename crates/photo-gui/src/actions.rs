@@ -42,6 +42,14 @@ impl Workshop {
             _ => true,
         });
         for action in &mut actions {
+            if action.id == ActionId::ToggleNavigator {
+                action.label = if self.navigator_rendered() {
+                    "Скрыть панель Yazi"
+                } else {
+                    "Показать панель Yazi"
+                }
+                .into();
+            }
             action.shortcut = shortcuts::effective(
                 &self.settings.shortcuts,
                 context,
@@ -181,6 +189,14 @@ impl Workshop {
             ActionId::ResizeImage => self.begin_image(false),
             ActionId::ConvertImage => self.begin_image(true),
             ActionId::Search => self.open_search(),
+            ActionId::ToggleNavigator if self.show_yazi && !self.navigator_rendered() => {
+                if !self.metadata_panel.close() {
+                    return Err("Сохраните или отмените изменения метаданных".into());
+                }
+                self.history_panel.open = false;
+                self.history_panel.preview = None;
+                Ok(())
+            }
             ActionId::Rename => self.begin_rename(),
             ActionId::Delete => self.begin_delete(),
             _ => {
@@ -192,6 +208,9 @@ impl Workshop {
                     ActionId::Previous => Command::Previous,
                     ActionId::ClearMarks => Command::SetMarked { paths: Vec::new() },
                     ActionId::Refresh => Command::Refresh,
+                    ActionId::ToggleNavigator => Command::SetNavigatorVisible {
+                        visible: !self.show_yazi,
+                    },
                     ActionId::Fit => Command::ResetZoom,
                     ActionId::PlayPause => Command::VideoPause {
                         paused: !self
@@ -288,9 +307,11 @@ impl Workshop {
             return;
         }
         self.history_keyboard(ctx);
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, Key::K))
-        {
-            if self.image_dialog.is_some() || self.search.snapshot.open {
+        if ctx.input_mut(|i| {
+            i.consume_key(egui::Modifiers::CTRL, Key::T)
+                || i.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, Key::K)
+        }) {
+            if self.search.snapshot.open {
                 self.close_search();
             } else if let Err(error) = self.open_search() {
                 self.message = error;
@@ -342,9 +363,6 @@ impl Workshop {
                 }
                 return;
             }
-        }
-        if ctx.memory(|m| m.focused() == Some(egui::Id::new("folder-path"))) {
-            return;
         }
         // Text fields keep their own Copy/Ctrl+D behaviour. Terminal focus is
         // special: these media commands first import Yazi's actual selection.

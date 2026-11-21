@@ -1,4 +1,4 @@
-//! Centered Everything search; one bounded worker, stale replies never navigate.
+//! Open a pasted path or search Everything; stale replies never navigate.
 use super::*;
 use photo_core::api::SearchState;
 use std::sync::mpsc::{SyncSender, TrySendError};
@@ -12,6 +12,21 @@ struct Reply {
     revision: u64,
     result: Result<everything::SearchResults, String>,
 }
+fn lookup(query: &str) -> Result<everything::SearchResults, String> {
+    let path = pasted_path(query);
+    if !path.is_absolute() {
+        return everything::search(query);
+    }
+    let metadata =
+        std::fs::metadata(&path).map_err(|error| format!("Не удалось открыть путь: {error}"))?;
+    Ok(everything::SearchResults {
+        items: vec![everything::SearchResult {
+            path,
+            is_folder: metadata.is_dir(),
+        }],
+        total: 1,
+    })
+}
 pub(super) struct State {
     pub snapshot: SearchState,
     revision: u64,
@@ -20,6 +35,7 @@ pub(super) struct State {
     receiver: Receiver<Reply>,
     focus: bool,
     scroll: bool,
+    submit_path: bool,
     opening: Option<Receiver<Result<Gallery, String>>>,
     open_target: Option<(PathBuf, bool, Instant, u64, u64)>,
     opened_frame: u64,
@@ -30,7 +46,7 @@ impl Default for State {
         let (replies, receiver) = mpsc::sync_channel(1);
         std::thread::spawn(move || {
             while let Ok(request) = requests.recv() {
-                let result = everything::search(&request.query);
+                let result = lookup(&request.query);
                 if replies
                     .send(Reply {
                         revision: request.revision,
@@ -51,6 +67,7 @@ impl Default for State {
             receiver,
             focus: false,
             scroll: false,
+            submit_path: false,
             opening: None,
             open_target: None,
             opened_frame: 0,
@@ -83,6 +100,7 @@ impl Workshop {
         self.search.snapshot.open = false;
         self.search.revision = self.search.revision.wrapping_add(1);
         self.search.due = None;
+        self.search.submit_path = false;
         self.search.snapshot.loading = false;
         self.search.snapshot.opening = false;
         self.ctx.memory_mut(|m| {
@@ -107,6 +125,7 @@ impl Workshop {
         self.search.snapshot.selected = 0;
         self.search.snapshot.total = 0;
         self.search.snapshot.error = None;
+        self.search.submit_path = false;
         let nonempty = !self.search.snapshot.query.trim().is_empty();
         self.search.snapshot.loading = nonempty;
         self.search.due = nonempty.then(|| Instant::now() + Duration::from_millis(120));
@@ -133,7 +152,8 @@ impl Workshop {
                                     self.interaction_revision.wrapping_add(1);
                                 self.active_pane = ActivePane::Gallery;
                                 self.close_search();
-                                self.show_yazi = true;
+                                self.show_yazi |= nonmedia
+                                    || !pasted_path(&self.search.snapshot.query).is_absolute();
                                 if let Some(yazi) = &mut self.yazi {
                                     if let Err(error) = yazi.navigate(&path) {
                                         self.message = error;
@@ -167,8 +187,16 @@ impl Workshop {
                 Ok(result) => {
                     self.search.snapshot.results = result.items;
                     self.search.snapshot.total = result.total;
+                    if std::mem::take(&mut self.search.submit_path)
+                        && let Err(error) = self.open_search_result(0)
+                    {
+                        self.search.snapshot.error = Some(error);
+                    }
                 }
-                Err(error) => self.search.snapshot.error = Some(error),
+                Err(error) => {
+                    self.search.submit_path = false;
+                    self.search.snapshot.error = Some(error);
+                }
             }
         }
         if self.search.due.is_some_and(|due| Instant::now() >= due) {
@@ -204,9 +232,6 @@ impl Workshop {
             .get(index)
             .ok_or("Нет такого результата")?
             .clone();
-        if !result.path.exists() {
-            return Err("Файл больше не существует; повторите поиск".into());
-        }
         let media = photo_core::is_media_path(&result.path);
         let target = if result.is_folder || media {
             result.path.clone()
@@ -223,6 +248,7 @@ impl Workshop {
         let (sender, receiver) = mpsc::channel();
         let ctx = self.ctx.clone();
         self.search.snapshot.opening = true;
+        let result_path = result.path.clone();
         self.search.open_target = Some((
             result.path,
             !result.is_folder && !media,
@@ -232,12 +258,13 @@ impl Workshop {
         ));
         self.search.opening = Some(receiver);
         std::thread::spawn(move || {
-            let result = if target.is_file() {
-                Gallery::open_file(&target)
+            let result = if !result_path.exists() {
+                Err("Файл или папка больше не существует".into())
+            } else if target.is_file() {
+                Gallery::open_file(&target).map_err(|error| error.to_string())
             } else {
-                Gallery::open(&target)
-            }
-            .map_err(|e| e.to_string());
+                Gallery::open(&target).map_err(|error| error.to_string())
+            };
             let _ = sender.send(result);
             ctx.request_repaint();
         });
@@ -249,6 +276,7 @@ impl Workshop {
         }
         let count = self.search.snapshot.results.len();
         let mut picked = None;
+        let mut submit = false;
         let tab = ctx.input_mut(delete_action::take_tab).is_some();
         let armed = ctx.cumulative_frame_nr() > self.search.opened_frame;
         ctx.input_mut(|i| {
@@ -260,9 +288,7 @@ impl Workshop {
                 self.search.snapshot.selected = (self.search.snapshot.selected + count - 1) % count;
                 self.search.scroll = true;
             }
-            if delete_action::take_fresh_press(i, Key::Enter) && armed && count > 0 {
-                picked = Some(self.search.snapshot.selected);
-            }
+            submit = delete_action::take_fresh_press(i, Key::Enter) && armed;
         });
         let mut query = self.search.snapshot.query.clone();
         let width = (ctx.content_rect().width() - 48.0).clamp(220.0, 700.0);
@@ -277,13 +303,13 @@ impl Workshop {
                 ui.set_width(width);
                 ui.horizontal(|ui| {
                     ui.add(Lucide::Search.size(20.0).image());
-                    ui.label(egui::RichText::new("Everything").strong().size(18.0));
+                    ui.label(egui::RichText::new("Путь или поиск").strong().size(18.0));
                 });
                 ui.add_space(8.0);
                 let field = ui.add(
                     egui::TextEdit::singleline(&mut query)
                         .id(egui::Id::new("everything-query"))
-                        .hint_text("Найти файл или папку…")
+                        .hint_text("Вставить путь или найти файл…")
                         .desired_width(f32::INFINITY),
                 );
                 if self.search.focus || tab {
@@ -324,7 +350,7 @@ impl Workshop {
                             ui.colored_label(Color32::LIGHT_RED, error);
                         } else if count == 0 {
                             ui.label(if query.trim().is_empty() {
-                                "Имена, пути и синтаксис Everything"
+                                "Абсолютный путь или запрос Everything"
                             } else {
                                 "Ничего не найдено"
                             });
@@ -345,6 +371,19 @@ impl Workshop {
         if query != self.search.snapshot.query && !self.search.snapshot.opening {
             let _ = self.search_files(query);
             picked = None;
+        }
+        if submit && !self.search.snapshot.opening {
+            if !self.search.snapshot.results.is_empty() {
+                picked = Some(self.search.snapshot.selected);
+            } else if self.search.snapshot.loading
+                && pasted_path(&self.search.snapshot.query).is_absolute()
+            {
+                self.search.submit_path = true;
+                if self.search.due.is_some() {
+                    self.search.due = Some(Instant::now());
+                    ctx.request_repaint();
+                }
+            }
         }
         if let Some(index) = picked {
             if let Err(error) = self.open_search_result(index) {

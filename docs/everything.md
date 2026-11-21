@@ -1,6 +1,6 @@
 # Everything search
 
-Ctrl+Shift+K, Actions → Поиск Everything, or the top search button opens a centered search modal. Type native Everything syntax, use arrows and Enter (or click), Esc closes. Photos/videos open in Space, folders in Gallery; other files reveal in embedded Yazi without executing them. Typing and navigation are isolated from Gallery/Yazi keyboard input.
+Ctrl+T or Actions → Путь или поиск Everything opens the navigation palette. Paste an absolute path to open it directly, including paths outside the Everything index, or enter a query using Everything syntax. Arrows select results, Enter or click opens them, and Esc closes the palette. Photos and videos open in Space, folders in Gallery, and other files are revealed in Yazi. Ctrl+Shift+K remains a shortcut to the same palette.
 
 The official voidtools ES 1.1.0.38 x64 helper queries the running Everything index through IPC. No custom indexing or recursive scan. Requires full Everything (not Lite), running in the user session. Missing helper/service produces a search error; normal viewing stays usable. Setup: `./scripts/setup-everything.ps1 -OutputDirectory target/release`; archives are SHA256-pinned. Package es.exe plus Everything-ES-LICENSE.txt and Everything-ES-PROVENANCE.txt beside photo-gui.exe. Existing desktop shortcut is updated by scripts/update-working.ps1.
 

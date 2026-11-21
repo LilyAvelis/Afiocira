@@ -446,6 +446,7 @@ pub fn validate_binding(binding: &YaziBinding) -> Result<(), String> {
             "<S-Tab>",
             "<BackTab>",
             "<C-k>",
+            "<C-t>",
             "<C-K>",
             "<C-S-k>",
             "<S-C-k>",
@@ -454,7 +455,7 @@ pub fn validate_binding(binding: &YaziBinding) -> Result<(), String> {
         .iter()
         .any(|reserved| k.eq_ignore_ascii_case(reserved))
     }) {
-        return Err("Tab, Ctrl+K, Ctrl+Shift+K and Ctrl+, belong to Afio; Shift+Tab opens native file information".into());
+        return Err("Tab, Ctrl+T, Ctrl+K, Ctrl+Shift+K and Ctrl+, belong to Afio; Shift+Tab opens native file information".into());
     }
     // Native commands are supported; arbitrary Lua/shell authoring stays in the original config.
     static NATIVE_COMMANDS: std::sync::OnceLock<HashSet<String>> = std::sync::OnceLock::new();
