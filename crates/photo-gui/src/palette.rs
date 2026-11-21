@@ -404,29 +404,36 @@ impl Workshop {
         let mut toggle = false;
         let mut picked = None;
         let actions = self.available_actions();
+        let folder = self.gallery.as_ref().map(|gallery| gallery.folder());
+        let folder_hint = folder.map_or_else(
+            || "Текущая папка неизвестна".to_owned(),
+            |path| format!("Текущая папка: {}", path.display()),
+        );
+        let sort_hint = folder
+            .and_then(|path| self.yazi.as_ref().and_then(|pane| pane.applied_sort(path)))
+            .and_then(|sort| {
+                sort["sort_by"].as_str().map(|name| {
+                    let direction = if sort["sort_reverse"].as_bool() == Some(true) {
+                        "обратный порядок"
+                    } else {
+                        "прямой порядок"
+                    };
+                    format!("Сортировка Yazi: {name} · {direction}")
+                })
+            })
+            .unwrap_or_else(|| "Сортировка Yazi: нет данных".to_owned());
         egui::Panel::bottom("actions-footer")
-            .exact_size(46.0)
+            .exact_size(34.0)
             .frame(
                 egui::Frame::new()
-                    .fill(Color32::from_rgb(48, 48, 52))
-                    .inner_margin(egui::Margin::symmetric(14, 7)),
+                    .fill(Color32::from_rgb(54, 54, 58))
+                    .inner_margin(egui::Margin::symmetric(8, 2)),
             )
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
-                    ui.add(Lucide::Images.size(17.0).image());
-                    let count = self.action_paths().len();
-                    let label = if self.operation.as_ref().is_some_and(|j| j.running) {
-                        "Выполняется…".to_owned()
-                    } else if self
-                        .gallery
-                        .as_ref()
-                        .is_some_and(|g| g.view() == View::Photo)
-                    {
-                        "Space · текущий файл".into()
-                    } else {
-                        format!("Gallery · выбрано {count}")
-                    };
-                    ui.label(egui::RichText::new(label).color(Color32::from_gray(180)));
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    crate::ui_style::status_indicator(ui, Lucide::FolderOpen, &folder_hint);
+                    crate::ui_style::status_indicator(ui, Lucide::ArrowDownWideNarrow, &sort_hint);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         toggle = crate::ui_style::actions_button(ui, self.palette.open).clicked();
                         for (id, label) in [
@@ -435,13 +442,8 @@ impl Workshop {
                         ] {
                             if let Some(action) = actions.iter().find(|a| a.id == id) {
                                 let shortcut = action.shortcut.replace("Ctrl ", "Ctrl+");
-                                if ui
-                                    .add(egui::Button::image_and_text(
-                                        icon(id).size(15.0).image(),
-                                        format!("{label} · {shortcut}"),
-                                    ))
-                                    .clicked()
-                                {
+                                let hint = format!("{label} · {shortcut}");
+                                if crate::ui_style::status_icon(ui, icon(id), &hint).clicked() {
                                     picked = Some(id);
                                 }
                             }
@@ -493,7 +495,7 @@ impl Workshop {
             });
         let width = (ctx.content_rect().width() - 28.0).clamp(240.0, 420.0);
         let area = egui::Modal::default_area(egui::Id::new("action-palette"))
-            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-14.0, -58.0));
+            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-8.0, -42.0));
         let result = egui::Modal::new(egui::Id::new("action-palette"))
             .area(area)
             .backdrop_color(Color32::from_black_alpha(24))

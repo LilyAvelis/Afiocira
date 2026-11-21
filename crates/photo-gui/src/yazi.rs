@@ -121,7 +121,7 @@ end)
 local order_snapshot = ya.sync(function(state)
   state.serial = (state.serial or 0) + 1
   local tab = cx.active
-  local ordered = { tostring(tab.current.cwd) }
+  local ordered = { tostring(tab.current.cwd), ya.json_encode({ sort_by = tab.pref.sort_by, sort_reverse = tab.pref.sort_reverse }) }
   for i = 1, #tab.current.files do
     ordered[#ordered + 1] = tostring(tab.current.files[i].url)
   end
@@ -494,6 +494,7 @@ pub struct YaziPane {
     last_folder: Option<PathBuf>,
     last_serial: u64,
     last_order_serial: u64,
+    applied_sort: Option<(PathBuf, serde_json::Value)>,
     client_id: String,
     snapshot_serial: u64,
     pending_snapshot: Option<(u64, PathBuf)>,
@@ -728,6 +729,7 @@ impl YaziPane {
             last_folder: None,
             last_serial: 0,
             last_order_serial: 0,
+            applied_sort: None,
             client_id,
             snapshot_serial: 0,
             pending_snapshot: None,
@@ -888,6 +890,16 @@ impl YaziPane {
         Some(snapshot)
     }
 
+    pub fn applied_sort(&self, folder: &Path) -> Option<&serde_json::Value> {
+        self.applied_sort
+            .as_ref()
+            .filter(|(path, _)| {
+                path == folder
+                    || super::friendly_path(path).eq_ignore_ascii_case(&super::friendly_path(folder))
+            })
+            .map(|(_, sort)| sort)
+    }
+
     pub fn poll_order(&mut self) -> Option<NavigatorOrder> {
         let prefix = "folder.txt.order.";
         let mut reports: Vec<_> = fs::read_dir(&self.session)
@@ -917,7 +929,12 @@ impl YaziPane {
                 let _ = fs::remove_file(&path);
                 continue;
             }
+            let Some(sort) = lines.next().and_then(|line| serde_json::from_str(line).ok()) else {
+                let _ = fs::remove_file(&path);
+                continue;
+            };
             let paths = lines.map(PathBuf::from).collect();
+            self.applied_sort = Some((folder.clone(), sort));
             self.last_order_serial = serial;
             for entry in fs::read_dir(&self.session).ok()?.flatten() {
                 let name = entry.file_name().to_string_lossy().into_owned();
